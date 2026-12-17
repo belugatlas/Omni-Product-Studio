@@ -62,18 +62,28 @@ function getConfiguredAppHostname(): string {
   }
 }
 
-function isAllowedOriginUrl(rawUrl: string, inCloudRun: boolean): boolean {
+function matchesConfiguredAppHost(hostname: string, configuredHost: string): boolean {
+  if (!configuredHost) return false;
+  if (hostname === configuredHost) return true;
+  if (configuredHost.startsWith("ais-dev-") || configuredHost.startsWith("ais-pre-")) {
+    const suffix = configuredHost.slice("ais-dev-".length);
+    return hostname === `ais-dev-${suffix}` || hostname === `ais-pre-${suffix}`;
+  }
+  return false;
+}
+
+function isAllowedOriginUrl(rawUrl: string, isProd: boolean): boolean {
   try {
     const parsed = new URL(rawUrl);
-    if (inCloudRun && parsed.protocol !== "https:") return false;
+    if (isProd && parsed.protocol !== "https:") return false;
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
     const hostname = parsed.hostname.toLowerCase();
     const configuredHost = getConfiguredAppHostname();
-    if (configuredHost && hostname === configuredHost) {
+    if (matchesConfiguredAppHost(hostname, configuredHost)) {
       return true;
     }
     if (
-      !inCloudRun &&
+      !isProd &&
       (hostname === "localhost" ||
         hostname === "127.0.0.1" ||
         hostname.endsWith(".usercontent.goog"))
@@ -98,7 +108,7 @@ function isAllowedRequestOrigin(req: express.Request): boolean {
   }
   const rawOrigin = req.headers.origin;
   const origin = typeof rawOrigin === "string" ? rawOrigin.trim() : "";
-  const inCloudRun = isCloudRunRuntime();
+  const isProd = process.env.NODE_ENV === "production";
 
   if (!origin) {
     if (secFetchSite === "same-origin") {
@@ -107,13 +117,13 @@ function isAllowedRequestOrigin(req: express.Request): boolean {
     if (req.method === "GET") {
       const referer = typeof req.headers.referer === "string" ? req.headers.referer.trim() : "";
       if (referer) {
-        return isAllowedOriginUrl(referer, inCloudRun);
+        return isAllowedOriginUrl(referer, isProd);
       }
     }
     return false;
   }
   if (origin === "null") return false;
-  return isAllowedOriginUrl(origin, inCloudRun);
+  return isAllowedOriginUrl(origin, isProd);
 }
 
 function isInternalOrLoopbackIp(ip: string): boolean {
@@ -1104,9 +1114,7 @@ Materials and physics: <how light and matter behave securely>. Audio: near-silen
   });
 
   const isProductionRuntime = (): boolean =>
-    process.env.NODE_ENV === "production" ||
-    Boolean((process.env.K_SERVICE || "").trim()) ||
-    Boolean((process.env.APP_URL || "").trim());
+    process.env.NODE_ENV === "production";
 
   app.use("/api", (_req: any, res: any) => {
     res.status(404).json({ error: "API endpoint not found." });
